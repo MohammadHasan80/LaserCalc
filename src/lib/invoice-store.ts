@@ -1,8 +1,17 @@
 "use client";
 
 import type { CalcInput, InvoiceItem } from "@/lib/pricing";
-import { normalizeSheetType } from "@/lib/pricing";
 import { todayJalali } from "@/lib/persian";
+
+/** متادیتای یک تصویر ضمیمهٔ فاکتور — محتوای تصویر در IndexedDB ذخیره می‌شود */
+export interface InvoiceImageMeta {
+  id: string;
+  name: string;
+  addedAt: string;
+  w: number;
+  h: number;
+  size: number;
+}
 
 export interface SavedInvoice {
   id: string;
@@ -14,6 +23,10 @@ export interface SavedInvoice {
   items: InvoiceItem[];
   total: number;
   input: CalcInput;
+  /** تصاویر ضمیمهٔ این فاکتور (متا) — از v1.1.24 */
+  images?: InvoiceImageMeta[];
+  /** آخرین ویرایش فاکتور ثبت‌شده — از v1.1.24 */
+  updatedAt?: string;
 }
 
 const INVOICES_KEY = "laser-invoices";
@@ -29,21 +42,15 @@ function safeParse<T>(raw: string | null, fallback: T): T {
   }
 }
 
-/**
- * مهاجرت فاکتورهای ذخیره‌شدهٔ نسخه‌های قبل: مقدار «ورق روغنی» به «روغنی» تبدیل
- * می‌شود تا بازبینی و محاسبهٔ مجدد آن‌ها درست کار کند
- */
-function migrateInvoice(inv: SavedInvoice): SavedInvoice {
-  if (!inv.input) return inv;
-  const t = normalizeSheetType(inv.input.sheetType);
-  if (t === inv.input.sheetType) return inv;
-  return { ...inv, input: { ...inv.input, sheetType: t } };
+/** شناسهٔ یکتا برای فاکتور جدید — پسوند تصادفی برای تضمین یکتایی */
+export function newInvoiceId(): string {
+  const now = new Date();
+  return `inv-${now.getTime()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 export function loadInvoices(): SavedInvoice[] {
   if (typeof window === "undefined") return [];
-  const list = safeParse<SavedInvoice[]>(localStorage.getItem(INVOICES_KEY), []);
-  return Array.isArray(list) ? list.map(migrateInvoice) : [];
+  return safeParse<SavedInvoice[]>(localStorage.getItem(INVOICES_KEY), []);
 }
 
 export function saveInvoice(inv: SavedInvoice): SavedInvoice[] {
@@ -84,11 +91,12 @@ export function buildSavedInvoice(
   number: string,
   input: CalcInput,
   items: InvoiceItem[],
-  total: number
+  total: number,
+  extra?: { id?: string; images?: InvoiceImageMeta[] }
 ): SavedInvoice {
   const now = new Date();
   return {
-    id: `inv-${now.getTime()}`,
+    id: extra?.id ?? newInvoiceId(),
     number,
     dateISO: now.toISOString(),
     dateJalali: todayJalali(now),
@@ -97,5 +105,8 @@ export function buildSavedInvoice(
     items,
     total,
     input,
+    ...(extra?.images && extra.images.length > 0
+      ? { images: extra.images }
+      : {}),
   };
 }

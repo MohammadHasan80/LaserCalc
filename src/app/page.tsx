@@ -23,6 +23,12 @@ import { LockCard } from "@/components/app/lock-card";
 import { LockScreen } from "@/components/app/lock-screen";
 import { ThemeToggle } from "@/components/app/theme-toggle";
 import {
+  SavedInvoiceExport,
+  type ExportJob,
+  type ExportMode,
+} from "@/components/app/saved-export";
+import { MAX_INVOICE_IMAGES } from "@/components/app/invoice-images";
+import {
   emptyInput,
   calculate,
   DEFAULT_RATES,
@@ -55,16 +61,23 @@ import {
   type LockConfig,
 } from "@/lib/lock";
 import {
-  buildSavedInvoice,
   bumpInvoiceCounter,
   clearInput,
   deleteInvoice,
   loadInvoices,
+  newInvoiceId,
   nextInvoiceNumber,
   saveInvoice,
   type SavedInvoice,
 } from "@/lib/invoice-store";
-import { todayJalali } from "@/lib/persian";
+import {
+  deleteInvoiceImages,
+  fileToDraftImage,
+  getInvoiceImages,
+  putImage,
+  type DraftImage,
+} from "@/lib/image-store";
+import { faNum, todayJalali } from "@/lib/persian";
 
 type Tab = "calc" | "invoice" | "history" | "rates";
 
@@ -75,6 +88,12 @@ export default function Home() {
   const [invoices, setInvoices] = useState<SavedInvoice[]>([]);
   const [invoiceNumber, setInvoiceNumber] = useState("1001");
   const [saved, setSaved] = useState(false);
+  /** فاکتور آرشیوی که باز است — ویرایش همان رکورد (null = فاکتور جدید) */
+  const [editingId, setEditingId] = useState<string | null>(null);
+  /** تصاویر پیش‌نویس فاکتور جاری — تا ثبت نهایی در IndexedDB می‌مانند */
+  const [draftImages, setDraftImages] = useState<DraftImage[]>([]);
+  const [busyImageId, setBusyImageId] = useState<string | null>(null);
+  const [exportJob, setExportJob] = useState<ExportJob | null>(null);
   const [rates, setRates] = useState<RatesConfig>(DEFAULT_RATES);
   const [ratesDraft, setRatesDraft] = useState<RatesConfig | null>(null);
   const [business, setBusiness] = useState<BusinessConfig>(DEFAULT_BUSINESS);
@@ -147,44 +166,187 @@ export default function Home() {
     setTab("invoice");
   };
 
-  const handleSave = () => {
-    if (result.items.length === 0) return;
-    const inv = buildSavedInvoice(
-      invoiceNumber,
+  // ── تصاویر ضمیمه ────────────────────────────────────────────
+
+  const handleAddImages = async (files: File[]) => {
+    const room = MAX_INVOICE_IMAGES - draftImages.length;
+    if (room <= 0) {
+      toast({
+        title: "محدودیت تعداد تصویر",
+        description: `حداکثر ${faNum(MAX_INVOICE_IMAGES)} تصویر در هر فاکتور مجاز است.`,
+        variant: "destructive",
+      });
+      return;
+    }
+    const slice = files.slice(0, room);
+    let failed = 0;
+    for (const f of slice) {
+      try {
+        const d = await fileToDraftImage(f);
+        setDraftImages((prev) => [...prev, d]);
+      } catch {
+        failed += 1;
+      }
+    }
+    if (failed > 0) {
+      toast({
+        title: "خواندن تصویر ناموفق بود",
+        description: `${faNum(failed)} فایل اضافه نشد.`,
+        variant: "destructive",
+      });
+    }
+    const skipped = files.length - slice.length;
+    if (skipped > 0) {
+      toast({
+        title: "محدودیت تعداد تصویر",
+        description: `${faNum(skipped)} فایل اضافه نشد — سقف ${faNum(MAX_INVOICE_IMAGES)} تصویر در هر فاکتور.`,
+      });
+    }
+  };
+
+  const handleRemoveImage = (id: string) => {
+    setDraftImages((prev) => prev.filter((x) => x.id !== id));
+  };
+
+  const handleReplaceImage = async (id: string, file: File) => {
+    setBusyImageId(id);
+    try {
+      const d = await fileToDraftImage(file);
+      setDraftImages((prev) =>
+        prev.map((x) => (x.id === id ? { ...d, id } : x))
+      );
+    } catch {
+      toast({
+        title: "جایگزینی تصویر ناموفق بود",
+        variant: "destructive",
+      });
+    } finally {
+      setBusyImageId(null);
+    }
+  };
+
+  // ── بایگانی فاکتور جاری (ایجاد یا به‌روزرسانی) ──────────────
+
+  /** ثبت فاکتور جاری در آرشیو: تصاویر در IndexedDB زیر شناسهٔ همین
+   * فاکتور نوشته می‌شوند و متادیتا همراه رکورد ذخیره می‌شود. */
+  const archiveCurrent = async (silent: boolean): Promise<SavedInvoice | null> => {
+    if (result.items.length === 0) return null;
+    const id = editingId ?? newInvoiceId();
+    // همگام‌سازی تصاویر: هرچه در پیش‌نویس است برای همین فاکتور ذخیره می‌شود
+    try {
+      await deleteInvoiceImages(id);
+      for (const img of draftImages) {
+        await putImage({ ...img, invoiceId: id });
+      }
+    } catch {
+      // خطای ذخیرهٔ تصاویر مانع ثبت خود فاکتور نمی‌شود
+    }
+    const existing = invoices.find((i) => i.id === id);
+    const now = new Date();
+    const inv: SavedInvoice = {
+      id,
+      number: invoiceNumber,
+      dateISO: existing?.dateISO ?? now.toISOString(),
+      dateJalali: existing?.dateJalali ?? todayJalali(now),
+      customerName: input.customerName,
+      customerPhone: input.customerPhone,
+      items: result.items,
+      total: result.grandTotal,
       input,
-      result.items,
-      result.grandTotal
-    );
+      ...(draftImages.length > 0
+        ? {
+            images: draftImages.map((img) => ({
+              id: img.id,
+              name: img.name,
+              addedAt: img.addedAt,
+              w: img.w,
+              h: img.h,
+              size: img.size,
+            })),
+          }
+        : {}),
+      updatedAt: now.toISOString(),
+    };
     setInvoices(saveInvoice(inv));
+    if (!editingId) setEditingId(id);
+    if (!silent) {
+      toast({
+        title: "فاکتور در آرشیو ثبت شد",
+        description: `فاکتور شماره ${faNum(inv.number)} ذخیره شد.`,
+      });
+    }
+    return inv;
+  };
+
+  const handleSave = async () => {
+    if (result.items.length === 0) return;
+    const wasEditing = editingId !== null;
+    const inv = await archiveCurrent(true);
+    if (!inv) return;
     setInvoiceNumber(bumpInvoiceCounter());
-    // پس از ذخیره، مقادیر فرم خالی می‌شود و برای فاکتور جدید به ماشین‌حساب برمی‌گردیم
+    // پس از ثبت، مقادیر فرم و تصاویر پاک می‌شود و برای فاکتور جدید آماده‌ایم
     setInput(emptyInput(rates));
+    setDraftImages([]);
+    setEditingId(null);
     setSaved(false);
     setTab("calc");
     toast({
-      title: "فاکتور ذخیره شد",
-      description: `فاکتور شماره ${inv.number} در تاریخچه ثبت شد و مقادیر پاک شد.`,
+      title: wasEditing ? "فاکتور به‌روزرسانی شد" : "فاکتور ذخیره شد",
+      description: `فاکتور شماره ${faNum(inv.number)} در آرشیو ثبت شد و مقادیر پاک شد.`,
     });
+  };
+
+  /** بایگانی خودکار پس از هر خروجی موفق — بدون پرش تب و بدون تغییر شماره */
+  const handleExported = () => {
+    void archiveCurrent(true);
   };
 
   // پاک کردن همهٔ مقادیر فرم و بازگشت به حالت اولیه
   const handleClear = () => {
     setInput(emptyInput(rates));
+    setDraftImages([]);
+    setEditingId(null);
     setSaved(false);
     clearInput();
     toast({ title: "مقادیر پاک شد", description: "همه فیلدها به حالت اولیه برگشتند." });
   };
 
-  const handleViewSaved = (inv: SavedInvoice) => {
+  const handleViewSaved = async (inv: SavedInvoice) => {
     setInput({ ...emptyInput(rates), ...inv.input });
     setInvoiceNumber(inv.number);
+    setEditingId(inv.id);
     setSaved(true);
     setTab("invoice");
+    try {
+      const imgs = await getInvoiceImages(inv.id);
+      setDraftImages(imgs.map(({ invoiceId: _invoiceId, ...d }) => d));
+    } catch {
+      setDraftImages([]);
+    }
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
+    // فقط تصاویر همین فاکتور حذف می‌شود؛ بقیه دست‌نخورده می‌مانند
+    try {
+      await deleteInvoiceImages(id);
+    } catch {
+      // حتی اگر پاک‌سازی تصاویر خطا داد، خود فاکتور حذف می‌شود
+    }
     setInvoices(deleteInvoice(id));
-    toast({ title: "فاکتور حذف شد" });
+    if (editingId === id) {
+      setEditingId(null);
+      setDraftImages([]);
+      setSaved(false);
+    }
+    toast({
+      title: "فاکتور حذف شد",
+      description: "فاکتور و تصاویر ضمیمهٔ آن پاک شدند.",
+    });
+  };
+
+  // ── خروجی مجدد از آرشیو ──
+  const handleExportSaved = (inv: SavedInvoice, mode: ExportMode) => {
+    setExportJob({ inv, mode });
   };
 
   // ── پارامترها (نرخ‌ها) ──
@@ -255,6 +417,9 @@ export default function Home() {
     const l = loadLock();
     setLock(l);
     setLocked(l !== null && shouldLock(l));
+    // ویرایش جاری با داده‌های جدید بی‌معناست
+    setEditingId(null);
+    setDraftImages([]);
   };
 
   return (
@@ -292,6 +457,8 @@ export default function Home() {
           value={tab}
           onValueChange={(v) => {
             if (v === "invoice") setSaved(false);
+            // خروج از تب فاکتور = پایان ویرایش فاکتور آرشیوی جاری
+            if (v !== "invoice") setEditingId(null);
             setTab(v as Tab);
           }}
         >
@@ -352,7 +519,18 @@ export default function Home() {
               onPatch={(patch) => setInput((prev) => ({ ...prev, ...patch }))}
               onSave={handleSave}
               saved={saved}
-              onBack={() => setTab("calc")}
+              editing={editingId !== null}
+              draftImages={draftImages}
+              busyImageId={busyImageId}
+              onAddImages={handleAddImages}
+              onRemoveImage={handleRemoveImage}
+              onReplaceImage={handleReplaceImage}
+              onExported={handleExported}
+              onBack={() => {
+                setEditingId(null);
+                setSaved(false);
+                setTab("calc");
+              }}
             />
           </TabsContent>
 
@@ -361,6 +539,8 @@ export default function Home() {
               invoices={invoices}
               onView={handleViewSaved}
               onDelete={handleDelete}
+              onExportSaved={handleExportSaved}
+              exportingId={exportJob?.inv.id ?? null}
             />
           </TabsContent>
 
@@ -411,6 +591,13 @@ export default function Home() {
           </a>
         </p>
       </footer>
+
+      {/* خروجی مجدد فاکتور ذخیره‌شده — رندر خارج از دید */}
+      <SavedInvoiceExport
+        job={exportJob}
+        business={business}
+        onDone={() => setExportJob(null)}
+      />
 
       {/* صفحهٔ قفل — در شروع هر اجرا اگر قفل فعال باشد */}
       {locked && lock && (

@@ -1,5 +1,6 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // LaserCalc — پوستهٔ ویندوز (WinForms + WebView2)
+// v1.1.24 — تصاویر ضمیمهٔ فاکتور، دو نوع خروجی (مشتری/داخلی) و آرشیو فاکتورها
 // v1.1.23 — فیلد متراژ برش اکنون هر عدد مثبت اعشاری را با دقت کامل می‌پذیرد
 //   (تغییر در وب‌اپ؛ این پوسته فقط نسخهٔ جدید سایت را embed می‌کند).
 // v1.1.22 — رفع «.Dll was not found.»:
@@ -20,7 +21,7 @@ namespace LaserCalc;
 
 internal static class Program
 {
-    public const string Version = "1.1.23";
+    public const string Version = "1.1.24";
     private const ushort Port = 47231;
     private static readonly string AppDataDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LaserCalc");

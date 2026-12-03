@@ -2,34 +2,40 @@
 
 // ─────────────────────────────────────────────────────────────
 // پشتیبان‌گیری و بازیابی — همهٔ داده‌های برنامه در یک فایل JSON
-// شامل: فاکتورها، شمارندهٔ فاکتور، نرخ‌ها و اطلاعات کسب‌وکار
+// شامل: فاکتورها (با متادیتای تصاویر)، تصاویر ضمیمه (IndexedDB)،
+// شمارندهٔ فاکتور، نرخ‌ها و اطلاعات کسب‌وکار
+// schema 1: نسخه‌های قدیمی بدون تصویر — schema 2: با تصاویر
 // ─────────────────────────────────────────────────────────────
+
+import { getAllImages, replaceAllImages, type StoredImage } from "@/lib/image-store";
 
 const INVOICES_KEY = "laser-invoices";
 const COUNTER_KEY = "laser-inv-counter";
 const RATES_KEY = "laser-rates";
 const BUSINESS_KEY = "laser-business";
-const PAPER_KEY = "laser-paper";
 
 /** شناسهٔ برنامه در فایل پشتیبان */
 export const BACKUP_APP_ID = "lasercalc";
 
+/** نسخهٔ فعلی ساختار پشتیبان */
+export const BACKUP_SCHEMA = 2 as const;
+
 export interface BackupFile {
   app: string;
-  schema: 1;
+  schema: 1 | 2;
   exportedAt: string;
   data: {
     invoices: unknown;
     counter: unknown;
     rates: unknown;
     business: unknown;
-    /** تنظیمات کاغذ فاکتور — در پشتیبان‌های قدیمی نیست (اختیاری) */
-    paper?: unknown;
+    /** فقط در schema 2 — رکوردهای کامل تصاویر ضمیمه */
+    images?: unknown;
   };
 }
 
-/** جمع‌آوری داده‌های فعلی برای پشتیبان‌گیری */
-export function buildBackup(): BackupFile {
+/** جمع‌آوری داده‌های فعلی برای پشتیبان‌گیری (شامل تصاویر) */
+export async function buildBackup(): Promise<BackupFile> {
   const read = (key: string): unknown => {
     try {
       const raw = localStorage.getItem(key);
@@ -38,22 +44,29 @@ export function buildBackup(): BackupFile {
       return null;
     }
   };
+  let images: StoredImage[] = [];
+  try {
+    images = await getAllImages();
+  } catch {
+    images = [];
+  }
   return {
     app: BACKUP_APP_ID,
-    schema: 1,
+    schema: BACKUP_SCHEMA,
     exportedAt: new Date().toISOString(),
     data: {
       invoices: read(INVOICES_KEY),
       counter: read(COUNTER_KEY),
       rates: read(RATES_KEY),
       business: read(BUSINESS_KEY),
-      paper: read(PAPER_KEY),
+      images,
     },
   };
 }
 
 export interface BackupSummary {
   invoices: number;
+  imageCount: number;
   hasRates: boolean;
   hasBusiness: boolean;
   hasCounter: boolean;
@@ -74,17 +87,20 @@ export function parseBackup(text: string):
   if (!f || typeof f !== "object") return { ok: false, error: "ساختار فایل نامعتبر است" };
   if (f.app !== BACKUP_APP_ID)
     return { ok: false, error: "این فایل پشتیبان LaserCalc نیست" };
-  if (f.schema !== 1)
+  if (f.schema !== 1 && f.schema !== 2)
     return { ok: false, error: "نسخهٔ فایل پشتیبان پشتیبانی نمی‌شود" };
   if (!f.data || typeof f.data !== "object")
     return { ok: false, error: "دادهٔ فایل پشتیبان خالی است" };
 
   const invoices = Array.isArray(f.data.invoices) ? f.data.invoices : [];
+  const images =
+    f.schema === 2 && Array.isArray(f.data.images) ? f.data.images : [];
   return {
     ok: true,
     file: parsed as BackupFile,
     summary: {
       invoices: invoices.length,
+      imageCount: images.length,
       hasRates: f.data.rates != null,
       hasBusiness: f.data.business != null,
       hasCounter: f.data.counter != null,
@@ -93,8 +109,8 @@ export function parseBackup(text: string):
   };
 }
 
-/** بازیابی: نوشتن محتوای پشتیبان روی داده‌های فعلی */
-export function applyBackup(file: BackupFile): void {
+/** بازیابی: نوشتن محتوای پشتیبان روی داده‌های فعلی (شامل تصاویر) */
+export async function applyBackup(file: BackupFile): Promise<void> {
   const write = (key: string, value: unknown) => {
     if (value === null || value === undefined) {
       localStorage.removeItem(key);
@@ -106,9 +122,16 @@ export function applyBackup(file: BackupFile): void {
   write(COUNTER_KEY, file.data.counter);
   write(RATES_KEY, file.data.rates);
   write(BUSINESS_KEY, file.data.business);
-  // تنظیمات کاغذ در پشتیبان‌های قدیمی نیست — فقط اگر هست بازگردانی می‌شود
-  if (file.data.paper !== undefined && file.data.paper !== null)
-    write(PAPER_KEY, file.data.paper);
+  // تصاویر: با محتوای پشتیبان جایگزین کامل می‌شود
+  const images =
+    file.schema === 2 && Array.isArray(file.data.images)
+      ? (file.data.images as StoredImage[])
+      : [];
+  try {
+    await replaceAllImages(images);
+  } catch {
+    // در بدترین حالت فاکتورها بدون تصویر بازیابی می‌شوند
+  }
 }
 
 /** نام فایل پیشنهادی پشتیبان — تاریخ شمسی از تاریخ سیستم */

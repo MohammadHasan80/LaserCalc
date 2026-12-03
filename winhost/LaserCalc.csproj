@@ -10,11 +10,11 @@
     <AssemblyName>LaserCalc</AssemblyName>
     <RootNamespace>LaserCalc</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>1.1.22</Version>
-    <AssemblyVersion>1.1.22.0</AssemblyVersion>
-    <FileVersion>1.1.22.0</FileVersion>
+    <Version>1.1.24</Version>
+    <AssemblyVersion>1.1.24.0</AssemblyVersion>
+    <FileVersion>1.1.24.0</FileVersion>
     <Product>LaserCalc</Product>
-    <AssemblyTitle>LaserCalc 1.1.22</AssemblyTitle>
+    <AssemblyTitle>LaserCalc 1.1.24</AssemblyTitle>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <!-- تک‌فایل پرتابل — کتابخانه‌های native هم داخل باندل و در ریشهٔ استخراج -->
     <SelfContained>true</SelfContained>

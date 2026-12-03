@@ -53,7 +53,8 @@ export function BackupCard({ onImported }: Props) {
   const handleExport = async () => {
     setBusy(true);
     try {
-      const result = await downloadBackup(buildBackup());
+      const file = await buildBackup();
+      const result = await downloadBackup(file);
       if (result === "android") {
         toast({ title: "پشتیبان ذخیره شد", description: "فایل JSON در پوشه Downloads ذخیره شد." });
       } else if (result === "browser") {
@@ -74,14 +75,14 @@ export function BackupCard({ onImported }: Props) {
     setPending({ text, summary: parsed.summary });
   };
 
-  const confirmImport = () => {
+  const confirmImport = async () => {
     if (!pending) return;
     const parsed = parseBackup(pending.text);
     if (!parsed.ok) {
       setPending(null);
       return;
     }
-    applyBackup(parsed.file);
+    await applyBackup(parsed.file);
     setPending(null);
     setPasteText("");
     setPasteOpen(false);
@@ -203,6 +204,12 @@ export function BackupCard({ onImported }: Props) {
                     <CheckCircle2 className="mb-0.5 ml-1 inline size-3 text-emerald-600" />
                     {faNum(pending.summary.invoices)} فاکتور
                   </li>
+                  {pending.summary.imageCount > 0 && (
+                    <li>
+                      <CheckCircle2 className="mb-0.5 ml-1 inline size-3 text-emerald-600" />
+                      {faNum(pending.summary.imageCount)} تصویر ضمیمه
+                    </li>
+                  )}
                   {pending.summary.hasRates && <li>نرخ‌ها و پارامترها</li>}
                   {pending.summary.hasBusiness && <li>اطلاعات کسب‌وکار</li>}
                   {pending.summary.exportedAt && (
