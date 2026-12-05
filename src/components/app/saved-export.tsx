@@ -78,8 +78,8 @@ export function SavedInvoiceExport({ job, business, onDone }: Props) {
       const pagesHost = document.getElementById("saved-export-images");
       const filename =
         job.mode === "internal"
-          ? `invoice-${inv.number || "0"}-with-images.pdf`
-          : `invoice-${inv.number || "0"}.pdf`;
+          ? `فاکتور-${inv.number || "0"}-با-تصاویر.pdf`
+          : `فاکتور-${inv.number || "0"}.pdf`;
       try {
         const nodes: HTMLElement[] = [];
         if (sheet) nodes.push(sheet);

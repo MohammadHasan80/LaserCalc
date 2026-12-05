@@ -3,10 +3,12 @@ package com.MohammadHasan.LaserCalc;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -55,6 +57,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -390,8 +393,11 @@ public class MainActivity extends Activity {
     /** اندروید ۱۰ به بالا — MediaStore Downloads بدون نیاز به اجازه */
     private String saveViaMediaStore(byte[] data, String filename, String mime) {
         try {
+            // حذف نسخهٔ قبلی همین فایل — خروجی تازه جای خروجی قبلی می‌نشیند
+            // و کپی‌های تکراری (۱)، (۲)… در Downloads جمع نمی‌شود
+            deleteExistingDownload(filename);
             ContentValues cv = new ContentValues();
-            cv.put(MediaStore.Downloads.DISPLAY_NAME, uniqueName(filename));
+            cv.put(MediaStore.Downloads.DISPLAY_NAME, filename);
             cv.put(MediaStore.Downloads.MIME_TYPE, mime);
             cv.put(MediaStore.Downloads.IS_PENDING, 1);
             Uri uri = getContentResolver()
@@ -421,7 +427,7 @@ public class MainActivity extends Activity {
             File dir = Environment
                     .getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
             if (!dir.exists()) dir.mkdirs();
-            File file = new File(dir, uniqueName(filename));
+            File file = new File(dir, filename);
             FileOutputStream fos = new FileOutputStream(file);
             fos.write(data);
             fos.flush();
@@ -435,25 +441,39 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** اگر نام تکراری بود، شماره (۱) و (۲) … اضافه می‌کند */
-    private String uniqueName(String filename) {
-        String base = filename;
-        String ext = "";
-        int dot = filename.lastIndexOf('.');
-        if (dot > 0) {
-            base = filename.substring(0, dot);
-            ext = filename.substring(dot);
+    /**
+     * حذف نسخهٔ قبلی همین فایل از Downloads تا خروجی جدید جای خروجی قبلی
+     * بنشیند و به‌جای تکرارِ نام، پسوند (۱)، (۲)… ساخته نشود.
+     * در اندروید ۱۱ به بالا فقط فایل‌های خودِ اپ حذف می‌شوند (فیلتر
+     * OWNER_PACKAGE_NAME)؛ در اندروید ۱۰ جست‌وجو بر اساس نام انجام می‌شود.
+     */
+    private void deleteExistingDownload(String displayName) {
+        try {
+            ArrayList<String> args = new ArrayList<>();
+            String selection = MediaStore.Downloads.DISPLAY_NAME + "=?";
+            args.add(displayName);
+            if (Build.VERSION.SDK_INT >= 30) {
+                selection += " AND " + MediaStore.MediaColumns.OWNER_PACKAGE_NAME + "=?";
+                args.add(getPackageName());
+            }
+            Cursor c = getContentResolver().query(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    new String[]{MediaStore.Downloads._ID},
+                    selection,
+                    args.toArray(new String[0]),
+                    null);
+            if (c == null) return;
+            while (c.moveToNext()) {
+                long id = c.getLong(0);
+                getContentResolver().delete(
+                        ContentUris.withAppendedId(
+                                MediaStore.Downloads.EXTERNAL_CONTENT_URI, id),
+                        null, null);
+            }
+            c.close();
+        } catch (Exception e) {
+            // حذف نسخهٔ قبلی حیاتی نیست — در خطا، خروجی عادی ذخیره می‌شود
         }
-        File dir = Environment
-                .getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-        if (!dir.exists()) dir.mkdirs();
-        String candidate = filename;
-        int i = 1;
-        while (new File(dir, candidate).exists()) {
-            candidate = base + " (" + i + ")" + ext;
-            i++;
-        }
-        return candidate;
     }
 
     private void notifySaved() {

@@ -148,7 +148,8 @@ export function InvoiceView({
     const node = document.getElementById("invoice-sheet");
     if (!node || exporting) return;
     setExporting("customer");
-    const filename = `invoice-${invoiceNumber || "0"}.pdf`;
+    // نام فایل خوانا و فارسی — دقیقاً بر اساس شمارهٔ فاکتور
+    const filename = `فاکتور-${invoiceNumber || "0"}.pdf`;
     try {
       const { blob, dataUrl } = await nodesToPdf([node as HTMLElement]);
       showSaveResult(savePdfFile(blob, dataUrl, filename), filename);
@@ -175,7 +176,7 @@ export function InvoiceView({
         setExporting(null);
         return;
       }
-      const filename = `invoice-${invoiceNumber || "0"}-with-images.pdf`;
+      const filename = `فاکتور-${invoiceNumber || "0"}-با-تصاویر.pdf`;
       try {
         const imgNodes = Array.from(
           pagesHost.querySelectorAll<HTMLElement>("[data-image-page]")
