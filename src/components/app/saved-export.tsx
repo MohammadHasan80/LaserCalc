@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { InvoiceSheet, ImagePage } from "@/components/app/invoice-sheet";
 import { nodesToPdf, savePdfFile, type PdfSaveResult } from "@/lib/invoice-pdf";
+import { buildInvoiceFilename } from "@/lib/invoice-filename";
 import { DEFAULT_BUSINESS, type BusinessConfig } from "@/lib/business";
 import { todayJalali } from "@/lib/persian";
 import type { SavedInvoice } from "@/lib/invoice-store";
@@ -76,10 +77,17 @@ export function SavedInvoiceExport({ job, business, onDone }: Props) {
       const inv = job.inv;
       const sheet = document.getElementById("saved-export-sheet");
       const pagesHost = document.getElementById("saved-export-images");
-      const filename =
-        job.mode === "internal"
-          ? `فاکتور-${inv.number || "0"}-با-تصاویر.pdf`
-          : `فاکتور-${inv.number || "0"}.pdf`;
+      // نام فایل خودکار از اطلاعات فاکتور ذخیره‌شده — یکسان با فرم جاری؛
+      // «با عکس» بر اساس متادیتای تصاویر ثبت‌شده (هر دو نوع خروجی)
+      const filename = buildInvoiceFilename({
+        customerName: inv.customerName,
+        invoiceNumber: inv.number,
+        items: inv.items,
+        sheetType: inv.input.sheetType,
+        thickness: inv.input.thickness,
+        dateJalali: inv.dateJalali,
+        hasImages: (inv.images?.length ?? 0) > 0,
+      });
       try {
         const nodes: HTMLElement[] = [];
         if (sheet) nodes.push(sheet);

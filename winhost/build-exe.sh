@@ -7,7 +7,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
 
-VERSION="1.1.25"
+VERSION="1.1.26"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"   # ریشهٔ ریپو
 WH="$ROOT/winhost"
 OUT_DIR="${OUT_DIR:-/home/z/my-project/download}"

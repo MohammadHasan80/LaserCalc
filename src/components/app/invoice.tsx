@@ -28,6 +28,7 @@ import {
 } from "@/lib/business";
 import { faNum, todayJalali, toEnDigits } from "@/lib/persian";
 import { nodesToPdf, savePdfFile, type PdfSaveResult } from "@/lib/invoice-pdf";
+import { buildInvoiceFilename } from "@/lib/invoice-filename";
 import {
   InvoiceSheet,
   ImagePage,
@@ -148,8 +149,17 @@ export function InvoiceView({
     const node = document.getElementById("invoice-sheet");
     if (!node || exporting) return;
     setExporting("customer");
-    // نام فایل خوانا و فارسی — دقیقاً بر اساس شمارهٔ فاکتور
-    const filename = `فاکتور-${invoiceNumber || "0"}.pdf`;
+    // نام فایل خودکار: «نام مشتری - ورق نوع (ضخامت) - (تاریخ).pdf»
+    // و اگر تصویر ضمیمه باشد «... - با عکس»
+    const filename = buildInvoiceFilename({
+      customerName: input.customerName,
+      invoiceNumber,
+      items: result.items,
+      sheetType: input.sheetType,
+      thickness: input.thickness,
+      dateJalali: dateStr,
+      hasImages: draftImages.length > 0,
+    });
     try {
       const { blob, dataUrl } = await nodesToPdf([node as HTMLElement]);
       showSaveResult(savePdfFile(blob, dataUrl, filename), filename);
@@ -176,7 +186,15 @@ export function InvoiceView({
         setExporting(null);
         return;
       }
-      const filename = `فاکتور-${invoiceNumber || "0"}-با-تصاویر.pdf`;
+      const filename = buildInvoiceFilename({
+        customerName: input.customerName,
+        invoiceNumber,
+        items: result.items,
+        sheetType: input.sheetType,
+        thickness: input.thickness,
+        dateJalali: dateStr,
+        hasImages: draftImages.length > 0,
+      });
       try {
         const imgNodes = Array.from(
           pagesHost.querySelectorAll<HTMLElement>("[data-image-page]")
