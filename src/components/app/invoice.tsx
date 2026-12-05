@@ -20,6 +20,8 @@ import {
   Loader2,
   ClipboardList,
   FileStack,
+  ImageDown,
+  FileImage,
 } from "lucide-react";
 import { calculate, type CalcInput, type RatesConfig } from "@/lib/pricing";
 import {
@@ -27,8 +29,14 @@ import {
   type BusinessConfig,
 } from "@/lib/business";
 import { faNum, todayJalali, toEnDigits } from "@/lib/persian";
-import { nodesToPdf, savePdfFile, type PdfSaveResult } from "@/lib/invoice-pdf";
+import { nodesToPdf, nodeToImage, savePdfFile, saveImageFile, type PdfSaveResult, type ImageFormat } from "@/lib/invoice-pdf";
 import { buildInvoiceFilename } from "@/lib/invoice-filename";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   InvoiceSheet,
   ImagePage,
@@ -84,9 +92,9 @@ export function InvoiceView({
   const [date] = useState(() => new Date());
   const dateStr = todayJalali(date);
   const validStr = todayJalali(new Date(date.getTime() + 7 * 86_400_000));
-  const [exporting, setExporting] = useState<"customer" | "internal" | null>(
-    null
-  );
+  const [exporting, setExporting] = useState<
+    "customer" | "internal" | "png" | "jpg" | null
+  >(null);
   const [internalExport, setInternalExport] = useState(false);
   // پل اندروید موجود است؟ (در WebView اپ APK چاپ سیستم کار نمی‌کند)
   const [hasBridge, setHasBridge] = useState(false);
@@ -125,10 +133,15 @@ export function InvoiceView({
     return () => window.removeEventListener("paste", onPaste);
   }, [onAddImages, toast]);
 
-  const showSaveResult = (res: PdfSaveResult, filename: string) => {
+  const showSaveResult = (
+    res: PdfSaveResult,
+    filename: string,
+    kind: "pdf" | "image" = "pdf"
+  ) => {
+    const label = kind === "image" ? "تصویر" : "PDF";
     if (res === "android") {
       toast({
-        title: "PDF ذخیره شد",
+        title: `${label} ذخیره شد`,
         description: `فایل ${filename} در پوشه Downloads ذخیره شد.`,
       });
     } else if (res === "permission") {
@@ -138,20 +151,15 @@ export function InvoiceView({
           "اجازه ذخیره‌سازی را تأیید کنید؛ فایل به‌صورت خودکار ذخیره می‌شود.",
       });
     } else if (res === "failed") {
-      toast({ title: "ذخیره PDF ناموفق بود", variant: "destructive" });
+      toast({ title: `ذخیره ${label} ناموفق بود`, variant: "destructive" });
     } else {
-      toast({ title: "PDF دانلود شد", description: filename });
+      toast({ title: `${label} دانلود شد`, description: filename });
     }
   };
 
-  // ── خروجی مشتری: فقط برگ فاکتور، بدون تصاویر ──
-  const handleExportCustomer = async () => {
-    const node = document.getElementById("invoice-sheet");
-    if (!node || exporting) return;
-    setExporting("customer");
-    // نام فایل خودکار: «نام مشتری - ورق نوع (ضخامت) - (تاریخ).pdf»
-    // و اگر تصویر ضمیمه باشد «... - با عکس»
-    const filename = buildInvoiceFilename({
+  /** نام فایل خروجی از اطلاعات خود فاکتور — با پسوند دلخواه */
+  const exportFilename = (ext: "pdf" | "png" | "jpg") =>
+    buildInvoiceFilename({
       customerName: input.customerName,
       invoiceNumber,
       items: result.items,
@@ -159,7 +167,18 @@ export function InvoiceView({
       thickness: input.thickness,
       dateJalali: dateStr,
       hasImages: draftImages.length > 0,
+      ext,
     });
+
+  // ── خروجی مشتری: فقط برگ فاکتور، بدون تصاویر ──
+  // کاپچر از کپی مخفی با عرض ثابت دسکتاپ (۸۹۶px) انجام می‌شود تا
+  // خروجی روی همهٔ دستگاه‌ها دقیقاً مثل پیش‌نمایش دسکتاپ و همیشه
+  // تک‌صفحه‌ای باشد.
+  const handleExportCustomer = async () => {
+    const node = document.getElementById("invoice-export-sheet");
+    if (!node || exporting) return;
+    setExporting("customer");
+    const filename = exportFilename("pdf");
     try {
       const { blob, dataUrl } = await nodesToPdf([node as HTMLElement]);
       showSaveResult(savePdfFile(blob, dataUrl, filename), filename);
@@ -172,6 +191,31 @@ export function InvoiceView({
     }
   };
 
+  // ── خروجی تصویری (PNG/JPG): فقط برگ فاکتور — یک تصویر کامل ──
+  const handleExportImage = async (format: ImageFormat) => {
+    const node = document.getElementById("invoice-export-sheet");
+    if (!node || exporting) return;
+    setExporting(format);
+    const filename = exportFilename(format);
+    try {
+      const { blob, dataUrl } = await nodeToImage(
+        node as HTMLElement,
+        format
+      );
+      showSaveResult(
+        saveImageFile(blob, dataUrl, filename),
+        filename,
+        "image"
+      );
+      onExportedRef.current();
+    } catch (err) {
+      console.error("IMAGE_EXPORT_ERROR", err);
+      toast({ title: "ساخت تصویر ناموفق بود", variant: "destructive" });
+    } finally {
+      setExporting(null);
+    }
+  };
+
   // ── خروجی داخلی: برگ فاکتور + یک صفحه برای هر تصویر ──
   // صفحات تصاویر باید قبل از گرفتن خروجی در DOM باشند؛ پس اول
   // رندر می‌شوند (internalExport=true) و سپس در effect PDF ساخته می‌شود.
@@ -179,22 +223,14 @@ export function InvoiceView({
     if (!internalExport) return;
     let alive = true;
     (async () => {
-      const sheet = document.getElementById("invoice-sheet");
+      const sheet = document.getElementById("invoice-export-sheet");
       const pagesHost = document.getElementById("invoice-images-pages");
       if (!sheet || !pagesHost) {
         setInternalExport(false);
         setExporting(null);
         return;
       }
-      const filename = buildInvoiceFilename({
-        customerName: input.customerName,
-        invoiceNumber,
-        items: result.items,
-        sheetType: input.sheetType,
-        thickness: input.thickness,
-        dateJalali: dateStr,
-        hasImages: draftImages.length > 0,
-      });
+      const filename = exportFilename("pdf");
       try {
         const imgNodes = Array.from(
           pagesHost.querySelectorAll<HTMLElement>("[data-image-page]")
@@ -370,6 +406,34 @@ export function InvoiceView({
                 ? "در حال ساخت…"
                 : `خروجی داخلی با تصاویر (${faNum(draftImages.length)})`}
             </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  disabled={result.items.length === 0 || exporting !== null}
+                  className="min-w-40 flex-1 bg-emerald-600 text-white hover:bg-emerald-700"
+                  title="ذخیرهٔ فاکتور به‌صورت تصویر (PNG یا JPG) — مناسب ارسال در پیام‌رسان‌ها"
+                >
+                  {exporting === "png" || exporting === "jpg" ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <ImageDown className="size-4" />
+                  )}
+                  {exporting === "png" || exporting === "jpg"
+                    ? "در حال ساخت…"
+                    : "ذخیره تصویر (PNG/JPG)"}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="center" className="min-w-44">
+                <DropdownMenuItem onClick={() => void handleExportImage("png")}>
+                  <FileImage className="size-4 text-emerald-600" />
+                  ذخیره با فرمت PNG (کیفیت کامل)
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void handleExportImage("jpg")}>
+                  <FileImage className="size-4 text-emerald-600" />
+                  ذخیره با فرمت JPG (حجم کمتر)
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             {!hasBridge && (
               <Button
                 onClick={() => window.print()}
@@ -406,6 +470,30 @@ export function InvoiceView({
         vatAmount={vatAmount}
         grandTotal={grandTotal}
       />
+
+      {/* ── کپی مخفی برگ با عرض ثابت دسکتاپ (۸۹۶px) — فقط برای گرفتن
+          خروجی PDF و تصویر؛ روی همهٔ دستگاه‌ها (موبایل/دسکتاپ) خروجی
+          یکسان و تک‌صفحه‌ای با همان چیدمان پیش‌نمایش دسکتاپ می‌سازد ── */}
+      <div
+        id="invoice-export-host"
+        aria-hidden="true"
+        className="no-print pointer-events-none fixed left-[-10000px] top-0 z-[-1] w-[896px] max-w-none"
+      >
+        <InvoiceSheet
+          id="invoice-export-sheet"
+          number={invoiceNumber}
+          dateStr={dateStr}
+          validStr={validStr}
+          biz={biz}
+          customerRows={customerRows}
+          items={result.items}
+          baseTotal={baseTotal}
+          discount={discount}
+          vatPct={vatPct}
+          vatAmount={vatAmount}
+          grandTotal={grandTotal}
+        />
+      </div>
 
       {/* ── صفحات پیوست تصاویر — فقط هنگام ساخت خروجی داخلی، خارج از دید ── */}
       {internalExport && draftImages.length > 0 && (

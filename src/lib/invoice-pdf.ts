@@ -1,12 +1,12 @@
 "use client";
 
 // ─────────────────────────────────────────────────────────────
-// ساخت PDF فاکتور — برگ فاکتور هم‌پهنای کامل صفحهٔ A4
-// برگِ کوتاه‌تر از A4: کل عرض صفحه را می‌گیرد (بدون حاشیهٔ سفید کناری)
-// برگِ بلندتر از A4: کوچک نمی‌شود؛ با همان اندازهٔ پیش‌نمایش در
-// چند صفحهٔ A4 به‌ترتیب برش می‌خورد و نقاط برش تا حد امکان در
-// فاصله‌های سفید بین بخش‌ها می‌افتند تا محتوا وسط بریده نشود.
-// صفحهٔ اول: برگ فاکتور؛ صفحات بعدی: پیوست تصاویر (خروجی داخلی)
+// ساخت PDF فاکتور — برگ فاکتور همیشه در «یک» صفحهٔ A4 کامل
+// برگ با عرض ثابت دسکتاپ (۸۹۶px — همان پیش‌نمایش دسکتاپ) گرفته
+// می‌شود، هم‌پهنای کامل صفحهٔ A4؛ اگر بلندتر از A4 شد (اقلام زیاد)
+// به‌جای دو صفحه‌شدن، با حفظ نسبت کمی کوچک می‌شود تا کامل در
+// همان یک صفحه جا بگیرد — برگ فاکتور هیچ‌وقت دو صفحه نمی‌شود.
+// صفحات بعدی: پیوست تصاویر (خروجی داخلی) — هر تصویر یک صفحهٔ A4
 // ذخیره: پل اندروید (Downloads) یا دانلود مرورگر
 // ─────────────────────────────────────────────────────────────
 
@@ -157,7 +157,13 @@ function sliceToPng(
   return part.toDataURL("image/png");
 }
 
-/** ساخت PDF از یک یا چند نود DOM — هر نود می‌تواند چند صفحهٔ A4 شود */
+/**
+ * ساخت PDF از یک یا چند نود DOM.
+ * نود اول (برگ فاکتور) همیشه در یک صفحهٔ A4 جا می‌شود؛ اگر بلندتر از
+ * A4 بود با حفظ نسبت کمی کوچک می‌شود و وسط‌چین افقی قرار می‌گیرد —
+ * هیچ‌وقت بریده یا دوصفحه‌ای نمی‌شود.
+ * نودهای بعدی (صفحات پیوست تصویر) هرکدام یک صفحهٔ کامل A4 هستند.
+ */
 export async function nodesToPdf(
   nodes: HTMLElement[]
 ): Promise<{ blob: Blob; dataUrl: string }> {
@@ -182,6 +188,27 @@ export async function nodesToPdf(
     const w = canvas.width;
     const h = canvas.height;
     if (w <= 0 || h <= 0) continue;
+    if (first) {
+      // ── برگ فاکتور: همیشه یک صفحهٔ کامل — بدون برش چندصفحه‌ای ──
+      first = false;
+      const pageHpx = (w * PAGE_H_MM) / PAGE_W_MM;
+      // اگر برگ بلندتر از A4 بود، با حفظ نسبت کوچک می‌شود تا کامل جا شود
+      const scale = Math.min(1, pageHpx / h);
+      const drawW = PAGE_W_MM * scale;
+      const drawH = (h * (PAGE_W_MM / w)) * scale;
+      pdf.addImage(
+        canvas.toDataURL("image/png"),
+        "PNG",
+        (PAGE_W_MM - drawW) / 2, // وسط‌چین افقی وقتی باریک‌تر از صفحه است
+        0,
+        drawW,
+        drawH,
+        undefined,
+        "FAST"
+      );
+      continue;
+    }
+    // ── صفحات پیوست تصویر — هم‌اندازهٔ A4؛ برش احتیاطی حفظ شده ──
     let boundaries = sliceBoundaries(w, h);
     if (boundaries.length > 2) boundaries = snapBoundaries(canvas, boundaries);
     const mmPerPx = PAGE_W_MM / w;
@@ -206,21 +233,78 @@ export async function nodesToPdf(
   return { blob: pdf.output("blob"), dataUrl: pdf.output("datauristring") };
 }
 
+/** فرمت خروجی تصویری فاکتور */
+export type ImageFormat = "png" | "jpg";
+
+/**
+ * خروجی تصویری فاکتور (PNG/JPG) — برگ کامل با نسبت واقعی پیش‌نمایش.
+ * pixelRatio ۳ برای شفافیت بالا در اشتراک‌گذاری.
+ */
+export async function nodeToImage(
+  node: HTMLElement,
+  format: ImageFormat,
+  quality = 0.92
+): Promise<{ blob: Blob; dataUrl: string }> {
+  const [{ toCanvas }] = await Promise.all([import("html-to-image")]);
+  if (document.fonts?.ready) await document.fonts.ready;
+  const canvas = await toCanvas(node, {
+    pixelRatio: 3,
+    backgroundColor: "#ffffff",
+    style: { boxShadow: "none" },
+  });
+  const mime = format === "png" ? "image/png" : "image/jpeg";
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error("canvas-to-blob"))),
+      mime,
+      format === "jpg" ? quality : undefined
+    );
+  });
+  const dataUrl = canvas.toDataURL(
+    mime,
+    format === "jpg" ? quality : undefined
+  );
+  return { blob, dataUrl };
+}
+
 /** ذخیرهٔ PDF — در اپ اندروید از طریق پل، در بقیه با دانلود مرورگر */
 export function savePdfFile(
   blob: Blob,
   dataUrl: string,
   filename: string
 ): PdfSaveResult {
+  return saveViaBridgeOrBrowser("savePdf", blob, dataUrl, filename);
+}
+
+/** ذخیرهٔ تصویر (PNG/JPG) — مثل PDF از پل اندروید یا دانلود مرورگر */
+export function saveImageFile(
+  blob: Blob,
+  dataUrl: string,
+  filename: string
+): PdfSaveResult {
+  return saveViaBridgeOrBrowser("saveImage", blob, dataUrl, filename);
+}
+
+/** مشترک ذخیره: پل اندروید (اگر موجود) وگرنه دانلود مرورگر */
+function saveViaBridgeOrBrowser(
+  method: "savePdf" | "saveImage",
+  blob: Blob,
+  dataUrl: string,
+  filename: string
+): PdfSaveResult {
   const bridge = (
     window as unknown as {
-      AndroidBridge?: { savePdf?: (b64: string, name: string) => string };
+      AndroidBridge?: {
+        savePdf?: (b64: string, name: string) => string;
+        saveImage?: (b64: string, name: string) => string;
+      };
     }
   ).AndroidBridge;
-  if (bridge?.savePdf) {
+  const fn = bridge?.[method];
+  if (bridge && fn) {
     try {
       const base64 = dataUrl.split("base64,")[1] ?? "";
-      const res = bridge.savePdf(base64, filename);
+      const res = fn.call(bridge, base64, filename);
       if (res === "ok") return "android";
       if (res === "permission") return "permission";
       return "failed";

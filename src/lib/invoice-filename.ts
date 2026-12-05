@@ -87,6 +87,9 @@ export function invoiceSheetSpec(
   return parts.join(" و ");
 }
 
+/** پسوند فایل خروجی */
+export type InvoiceFileExt = "pdf" | "png" | "jpg";
+
 export interface InvoiceFilenameParams {
   customerName: string;
   invoiceNumber?: string;
@@ -99,9 +102,11 @@ export interface InvoiceFilenameParams {
   dateJalali?: string;
   /** فاکتور تصویر ضمیمه دارد؟ → پسوند «با عکس» */
   hasImages?: boolean;
+  /** پسوند فایل — پیش‌فرض pdf */
+  ext?: InvoiceFileExt;
 }
 
-/** نام فایل PDF فاکتور طبق الگوی ثابت — برای هر دو خروجی مشتری و داخلی */
+/** نام فایل خروجی فاکتور طبق الگوی ثابت — برای PDF و تصویر (PNG/JPG) */
 export function buildInvoiceFilename(p: InvoiceFilenameParams): string {
   const customer = cleanSegment(p.customerName ?? "");
   const number = cleanSegment(p.invoiceNumber ?? "");
@@ -117,5 +122,5 @@ export function buildInvoiceFilename(p: InvoiceFilenameParams): string {
   if (name.length > 140) name = `${name.slice(0, 140).trim()}`;
   name = cleanSegment(name);
   const suffix = p.hasImages ? " - با عکس" : "";
-  return `${name}${suffix}.pdf`;
+  return `${name}${suffix}.${p.ext ?? "pdf"}`;
 }

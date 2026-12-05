@@ -78,10 +78,12 @@ export function InvoiceSheet({
   return (
     <div
       id={id ?? "invoice-sheet"}
-      className="print-area overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+      className="print-area @container overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
     >
-      {/* ── هدر سرمه‌ای با تصویر برش لیزر ── */}
-      <div className="relative min-h-[128px] overflow-hidden bg-[#13233a] sm:min-h-[150px]">
+      {/* ── هدر سرمه‌ای با تصویر برش لیزر ──
+          ارتفاع هدر محتوامحور است (کمینهٔ ۱۲۸/۱۵۰px) — در عرض‌های باریک
+          محتوای هدر کامل می‌ماند و بریده نمی‌شود (رفع باگ «هدر ناقص») */}
+      <div className="relative overflow-hidden bg-[#13233a]">
         <img
           src="/images/invoice-hero.png"
           alt=""
@@ -96,26 +98,27 @@ export function InvoiceSheet({
             transform: "skewX(-13.5deg)",
           }}
         />
-        {/* عنوان و ویژگی‌ها — سمت چپ */}
-        <div className="absolute inset-y-0 left-0 z-10 flex w-[42%] flex-col justify-center gap-2.5 p-4 sm:p-5">
+        {/* عنوان و ویژگی‌ها — سمت چپ (در جریان صفحه تا ارتفاع هدر را تعیین کند؛
+            ms-auto در RTL بلوک را به لبهٔ چپ می‌برد) */}
+        <div className="relative z-10 ms-auto flex min-h-[128px] w-[42%] flex-col justify-center gap-2.5 p-4 @[40rem]:min-h-[150px] @[40rem]:p-5">
           <div>
             {biz.logo && (
               <img
                 src={biz.logo}
                 alt=""
-                className="mb-2 size-10 rounded-lg bg-white/95 object-contain p-0.5 sm:size-12"
+                className="mb-2 size-10 rounded-lg bg-white/95 object-contain p-0.5 @[40rem]:size-12"
               />
             )}
-            <p className="text-base font-black leading-7 text-[#f6a21e] sm:text-lg">
+            <p className="text-base font-black leading-7 text-[#f6a21e] @[40rem]:text-lg">
               فاکتور خدمات برش لیزر
             </p>
-            <p className="text-lg font-black leading-8 text-white sm:text-2xl">
+            <p className="text-lg font-black leading-8 text-white @[40rem]:text-2xl">
               {biz.fullName}
             </p>
             {biz.latinCaption && (
               <p
                 dir="ltr"
-                className="mt-1 text-right text-[8px] font-semibold tracking-[0.3em] text-slate-400 sm:text-[9px]"
+                className="mt-1 text-right text-[8px] font-semibold tracking-[0.3em] text-slate-400 @[40rem]:text-[9px]"
               >
                 {biz.latinCaption}
               </p>
@@ -125,7 +128,7 @@ export function InvoiceSheet({
             {FEATURES.map(({ icon: Icon, label }) => (
               <span
                 key={label}
-                className="flex items-center gap-1 text-[10px] text-slate-200 sm:text-[11px]"
+                className="flex items-center gap-1 text-[10px] text-slate-200 @[40rem]:text-[11px]"
               >
                 <Icon className="size-3 shrink-0 text-[#f6a21e]" />
                 {label}
@@ -135,9 +138,9 @@ export function InvoiceSheet({
         </div>
       </div>
 
-      <div className="p-4 sm:p-6">
+      <div className="p-4 @[40rem]:p-6">
         {/* ── مشخصات مشتری + شماره/تاریخ ── */}
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 @[40rem]:grid-cols-2">
           {/* مشخصات مشتری (راست) */}
           <div>
             <div className="mb-2 flex items-center gap-2">
@@ -151,11 +154,11 @@ export function InvoiceSheet({
                 مشخصات مشتری
               </h2>
             </div>
-            <div className="overflow-hidden rounded-lg border border-slate-200 text-xs sm:text-[13px]">
+            <div className="overflow-hidden rounded-lg border border-slate-200 text-xs @[40rem]:text-[13px]">
               {customerRows.map(([label, value], i) => (
                 <div
                   key={label}
-                  className={`grid grid-cols-[110px_1fr] sm:grid-cols-[128px_1fr] ${
+                  className={`grid grid-cols-[110px_1fr] @[40rem]:grid-cols-[128px_1fr] ${
                     i > 0 ? "border-t border-slate-200" : ""
                   }`}
                 >
@@ -178,7 +181,7 @@ export function InvoiceSheet({
                 >
                   <Icon className="size-4" />
                 </span>
-                <div className="flex flex-1 items-center justify-between rounded-md bg-slate-100 px-3 py-2 text-xs sm:text-[13px]">
+                <div className="flex flex-1 items-center justify-between rounded-md bg-slate-100 px-3 py-2 text-xs @[40rem]:text-[13px]">
                   <span className="font-semibold text-[#13233a]">
                     {label}
                   </span>
@@ -195,7 +198,7 @@ export function InvoiceSheet({
         </div>
 
         {/* ── جدول خدمات ── */}
-        <table className="mt-5 w-full border-collapse overflow-hidden rounded-lg text-[11px] sm:text-xs">
+        <table className="mt-5 w-full border-collapse overflow-hidden rounded-lg text-[11px] @[40rem]:text-xs">
           <thead>
             <tr className="text-white" style={{ backgroundColor: NAVY }}>
               <th className="border border-[#1e3450] px-1.5 py-2.5 text-right font-semibold">
@@ -266,9 +269,9 @@ export function InvoiceSheet({
         </table>
 
         {/* ── خلاصه مالی + توضیحات ── */}
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <div className="mt-5 grid gap-4 @[40rem]:grid-cols-2">
           {/* خلاصه مالی (راست) */}
-          <div className="overflow-hidden rounded-lg border border-slate-200 text-xs sm:text-[13px]">
+          <div className="overflow-hidden rounded-lg border border-slate-200 text-xs @[40rem]:text-[13px]">
             <div className="flex items-center justify-between bg-slate-100 px-3 py-2.5">
               <span className="font-semibold text-[#13233a]">جمع کل (ریال)</span>
               <span className="font-bold tabular-nums text-slate-800">
@@ -318,7 +321,7 @@ export function InvoiceSheet({
                   توضیحات:
                 </span>
               </div>
-              <ul className="space-y-1.5 text-[10px] leading-4 text-slate-600 sm:text-[11px] sm:leading-5">
+              <ul className="space-y-1.5 text-[10px] leading-4 text-slate-600 @[40rem]:text-[11px] @[40rem]:leading-5">
                 {biz.terms.map((t) => (
                   <li key={t} className="flex items-start gap-1.5">
                     <span className="mt-1 size-1.5 shrink-0 rounded-full bg-[#f39c1d]" />
@@ -347,7 +350,7 @@ export function InvoiceSheet({
       </div>
 
       {/* ── فوتر سرمه‌ای ── */}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t-[3px] border-[#f39c1d] bg-[#13233a] px-4 py-3 text-[11px] text-slate-200 sm:px-6 sm:text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t-[3px] border-[#f39c1d] bg-[#13233a] px-4 py-3 text-[11px] text-slate-200 @[40rem]:px-6 @[40rem]:text-xs">
         {biz.address && (
           <span className="flex items-center gap-1.5">
             <MapPin className="size-3.5 shrink-0 text-[#f6a21e]" />

@@ -183,6 +183,14 @@ public class MainActivity extends Activity {
             return saveFile(base64, filename, "application/pdf");
         }
 
+        /** خروجی تصویری فاکتور (PNG/JPG) — ذخیره در Downloads */
+        @JavascriptInterface
+        public String saveImage(String base64, String filename) {
+            String mime = filename != null && filename.endsWith(".png")
+                    ? "image/png" : "image/jpeg";
+            return saveFile(base64, filename, mime);
+        }
+
         /** فایل پشتیبان JSON — ذخیره در Downloads */
         @JavascriptInterface
         public String saveJson(String base64, String filename) {

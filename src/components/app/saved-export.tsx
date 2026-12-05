@@ -152,7 +152,7 @@ export function SavedInvoiceExport({ job, business, onDone }: Props) {
 
   return (
     <div
-      className="no-print pointer-events-none fixed left-[-10000px] top-0 z-[-1]"
+      className="no-print pointer-events-none fixed left-[-10000px] top-0 z-[-1] w-[896px] max-w-none"
       aria-hidden="true"
     >
       <InvoiceSheet
